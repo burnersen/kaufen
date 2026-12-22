@@ -400,6 +400,8 @@ try {
         $look['due'] = $src('due') !== false;
         // „Bald wieder fällig“ ab dem wievielten Kauf (2 bis 4), automatisch auf die Liste nach so vielen Tagen regelmäßigem Kauf (0 = aus)
         $look['dn'] = in_array($src('dn'), [2, 3, 4], true) ? $src('dn') : 2;
+        // Wartezeit bis zum Vorschlag in Prozent des üblichen Abstands (60 = bei wöchentlichem Kauf nach etwa 4 Tagen)
+        $look['dw'] = in_array($src('dw'), [15, 30, 45, 60, 75, 90], true) ? $src('dw') : 60;
         $look['auto'] = in_array($src('auto'), [0, 28, 56, 84], true) ? $src('auto') : 28;
         // Meine Designs: gespeicherte Farbsätze mit Namen, je hell oder dunkel (dk), höchstens 30. Die Nummer (my + 8 Buchstaben) steht in l/d, wenn eins gewählt ist.
         $look['my'] = [];

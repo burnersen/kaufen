@@ -812,13 +812,15 @@ const usageOf = n => {
 const daysAgo = ts => { const a = new Date(ts * 1000), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.max(0, Math.round((b - a) / 864e5)); };
 /** „heute gekauft“ (Kachel, short) bzw. „heute“, dann „gestern“, „vor 3 Tagen“ */
 const agoText = (d, short) => d === 0 ? tr(short ? 'heute gekauft' : 'heute') : d === 1 ? tr(short ? 'gestern gekauft' : 'gestern') : tr('vor {0} Tagen', d);
-/** Ist es wieder so weit? Seit dem letzten Kauf sind 90 % des üblichen Abstands vorbei, aber noch nicht das Dreifache (dann kauft ihr es wohl nicht mehr). */
-const dueNow = (u, now) => u.g >= DAY / 2 && now - u.last >= u.g * .9 && now - u.last <= u.g * 3;
-/** Bald wieder fällig: ab dem eingestellten Kauf (look.dn, Standard 2, also nach einem gelernten Abstand). Am meisten überfällig zuerst. */
+/** Ist es wieder so weit? Seit dem letzten Kauf sind pct % des üblichen Abstands vorbei (automatisch auf die Liste: 90), aber noch nicht das Dreifache (dann kauft ihr es wohl nicht mehr). */
+const dueNow = (u, now, pct = 90) => u.g >= DAY / 2 && now - u.last >= u.g * pct / 100 && now - u.last <= u.g * 3;
+/** Wartezeit bis zum Vorschlag (look.dw): Prozent vom üblichen Abstand => so viele Tage sind das bei wöchentlichem Kauf */
+const DUE_WAIT = [[15, 1], [30, 2], [45, 3], [60, 4], [75, 5], [90, 6]];
+/** Bald wieder fällig: ab dem eingestellten Kauf (look.dn, Standard 2, also nach einem gelernten Abstand) und nach der eingestellten Wartezeit (look.dw). Am meisten überfällig zuerst. */
 function dueList() {
     if (!look.due || !L) return [];
     const now = Date.now() / 1000;
-    return L.usage.filter(u => u.gn >= look.dn - 1 && dueNow(u, now) && !itemByName(u.n) && !inBasket(u.n))
+    return L.usage.filter(u => u.gn >= look.dn - 1 && dueNow(u, now, look.dw) && !itemByName(u.n) && !inBasket(u.n))
         .sort((a, b) => (now - b.last) / b.g - (now - a.last) / a.g);
 }
 /** So viele zeigt „Bald wieder fällig“, der Rest kommt mit „Alle anzeigen“ */
@@ -1912,7 +1914,7 @@ const LOOKC = ['mode', 'l', 'd', 'cl', 'cd'];
 const normC = o => ({ mode: o && ['light', 'dark'].includes(o.mode) ? o.mode : 'auto', l: String(o && o.l || ''), d: String(o && o.d || ''), cl: okCols(o && o.cl), cd: okCols(o && o.cd) });
 const normPl = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^[\w-]{1,40}$/.test(k) && v && typeof v === 'object').slice(0, 100).map(([k, v]) => [k, normC(v)]));
 const normLook = o => ({ ...normC(o), pl: normPl(o && o.pl),
-    lang: o && ['de', 'en'].includes(o.lang) ? o.lang : '', keep: !(o && o.keep === false), who: !(o && o.who === false), due: !(o && o.due === false), dn: [2, 3, 4].includes(o && o.dn) ? o.dn : 2, auto: [0, 28, 56, 84].includes(o && o.auto) ? o.auto : 28, units: Array.isArray(o && o.units) ? o.units.filter(okUnit).slice(0, 12) : [],
+    lang: o && ['de', 'en'].includes(o.lang) ? o.lang : '', keep: !(o && o.keep === false), who: !(o && o.who === false), due: !(o && o.due === false), dn: [2, 3, 4].includes(o && o.dn) ? o.dn : 2, dw: [15, 30, 45, 60, 75, 90].includes(o && o.dw) ? o.dw : 60, auto: [0, 28, 56, 84].includes(o && o.auto) ? o.auto : 28, units: Array.isArray(o && o.units) ? o.units.filter(okUnit).slice(0, 12) : [],
     uv: Array.isArray(o && o.uv) ? UNITS.map(x => x[0]).filter(k => o.uv.includes(k)) : null, my: normMy(o && o.my) });
 /** Meine Designs: [{id: 'my' + 8 Buchstaben, n: Name, dk: dunkel?, c: Farben wie beim eigenen Design}], höchstens 30 */
 function normMy(a) {
@@ -1929,7 +1931,7 @@ const myOf = id => typeof id === 'string' && id.startsWith('my') && look.my.find
 const newMyId = () => 'my' + Array.from({ length: 8 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
 /** Einstellungen des Kontos: mode = auto|light|dark, l/d = gewähltes Design für hell/dunkel, cl/cd = eigene Farben (der Standard für alle Listen),
     pl = dasselbe je Liste ({Listennummer: {mode, l, d, cl, cd}}), sobald an einer Liste das Aussehen eigens eingestellt wurde,
-    lang = Sprache ('' = noch nicht gewählt), keep = zuletzt benutzte Menge merken, who = anzeigen, wer einen Artikel hinzugefügt hat, due = „Bald wieder fällig“ zeigen, dn = ab dem wievielten Kauf (2 bis 4),
+    lang = Sprache ('' = noch nicht gewählt), keep = zuletzt benutzte Menge merken, who = anzeigen, wer einen Artikel hinzugefügt hat, due = „Bald wieder fällig“ zeigen, dn = ab dem wievielten Kauf (2 bis 4), dw = nach so viel Prozent des üblichen Abstands,
     auto = regelmäßig Gekauftes nach so vielen Tagen automatisch auf die Liste setzen (0 = aus), units = eigene Einheiten,
     uv = mitgelieferte Einheiten, die bei der Mengenauswahl immer dastehen (null = Standard). Liegt auf dem Server, hier nur die Kopie. */
 let look = normLook(LS.get('look', null) || { mode: LS.get('theme', 'auto'), l: LS.get('palL', ''), d: LS.get('palD', '') });
@@ -2596,6 +2598,8 @@ function showSettings(top) {
         VIEW_NAMES.map(([v, s]) => h('option', { value: v, selected: curView() === v }, tr(s))));
     const dueN = h('select', { onchange: () => { setLook({ dn: +dueN.value }); render(); } },
         [2, 3, 4].map(v => h('option', { value: String(v), selected: look.dn === v }, tr('Ab dem {0}. Kauf', v))));
+    const dueW = h('select', { onchange: () => { setLook({ dw: +dueW.value }); render(); } },
+        DUE_WAIT.map(([v, d]) => h('option', { value: String(v), selected: look.dw === v }, d === 1 ? tr('Nach etwa 1 Tag') : tr('Nach etwa {0} Tagen', d))));
     const autoSel = h('select', { onchange: () => { setLook({ auto: +autoSel.value }); render(); autoAdd(); } },
         [[0, 'Aus'], [28, 'Nach 4 Wochen regelmäßigem Kauf'], [56, 'Nach 8 Wochen regelmäßigem Kauf'], [84, 'Nach 12 Wochen regelmäßigem Kauf']]
             .map(([v, s]) => h('option', { value: String(v), selected: look.auto === v }, tr(s))));
@@ -2648,6 +2652,8 @@ function showSettings(top) {
         h('label', { class: 'check' }, dueBox, h('span', null, tr('Vorschlagen, was bald wieder fällig ist'))),
         h('label', { class: 'field' }, tr('Vorschlagen'), dueN),
         h('p', { class: 'info' }, tr('Kaufen lernt beim Abhaken, wie oft ihr etwas kauft, zum Beispiel Milch alle 7 Tage. Kurz bevor es wieder so weit ist, steht es unter der Liste bei „Bald wieder fällig“. Lang drücken, dann kannst du es dort für ein Produkt abschalten.')),
+        h('label', { class: 'field' }, tr('Wartezeit bis zum Vorschlag'), dueW),
+        h('p', { class: 'info' }, tr('Gilt für alles, was ihr etwa jede Woche kauft. Bei anderen Abständen rechnet Kaufen es um: was ihr alle zwei Wochen kauft, kommt nach doppelt so vielen Tagen.')),
         h('label', { class: 'field' }, tr('Regelmäßiges automatisch auf die Liste'), autoSel),
         h('p', { class: 'info' }, tr('Kauft ihr etwas so lange im gleichen Abstand, setzt Kaufen es von allein auf die Liste, sobald es wieder fällig ist. Lang drücken, dann lässt es sich für ein Produkt abschalten.')),
         h('div', { class: 'qlabel' }, tr('Einheiten bei der Mengenauswahl')), stdBox,
@@ -3163,7 +3169,7 @@ function showHelp() {
         sec(tr('Bald wieder fällig'),
             p(tr('Kaufen merkt sich, wie oft du etwas kaufst. Schon nach dem zweiten Kauf schlägt „Bald wieder fällig“ unter der Liste vor, was kurz vor dem nächsten Mal steht. Antippen setzt es auf die Liste, lang drücken schaltet den Vorschlag für dieses Produkt ab. Sind es mehr als 16, zeigt „Alle anzeigen“ den Rest.')),
             look.auto > 0 && p(tr('Kaufst du etwas {0} Wochen lang im gleichen Abstand, kommt es von allein auf die Liste. Lang drücken, dann lässt sich das für ein Produkt abschalten.', look.auto / 7)),
-            p(tr('Ab dem wievielten Kauf vorgeschlagen wird und ob Regelmäßiges von allein auf die Liste kommt, stellst du in den Einstellungen ein.'))),
+            p(tr('Ab dem wievielten Kauf und wie früh vorgeschlagen wird und ob Regelmäßiges von allein auf die Liste kommt, stellst du in den Einstellungen ein.'))),
         sec(tr('Oben'),
             dl([[tr('Listenname'), tr('Liste wechseln oder eine neue anlegen')],
                 [tr('Suchfeld'), tr('Suchen, eintippen oder diktieren, das ✕ leert es')],
